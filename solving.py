@@ -1,21 +1,29 @@
 from decimal import Decimal
 
 
-def norm_miss(days, norm):  # дни - вход
-    return Decimal(days) * Decimal(norm) * Decimal(24)
+def _to_dec(x) -> Decimal:
+    if isinstance(x, Decimal):
+        return x
+    if isinstance(x, float):
+        return Decimal(str(x))
+    return Decimal(x)
 
 
-def qprom(norm_miss_res, Q):  # Q - вводить
-    return Decimal(norm_miss_res) + Decimal(Q)
+def norm_miss(days, norm):
+    return _to_dec(days) * _to_dec(norm) * Decimal("24")
 
 
-def qsum(qprom, tarif_heat):  # ввод тарифа
-    return Decimal(qprom) * Decimal(tarif_heat)
+def qprom(norm_miss_res, Q):
+    return _to_dec(norm_miss_res) + _to_dec(Q)
 
 
-def mGVS(m1m2, tarif_hot_water): # ввод m1m2 и тарифа
-    return Decimal(m1m2) * Decimal(1.0227) * Decimal(tarif_hot_water)
+def qsum(qprom_val, tarif_heat):
+    return _to_dec(qprom_val) * _to_dec(tarif_heat)
 
 
-def res_sum(qsum, mGVS):
-    return Decimal(qsum) + Decimal(mGVS)
+def mGVS(m1m2, tarif_hot_water):
+    return _to_dec(m1m2) * Decimal("1.0227") * _to_dec(tarif_hot_water)
+
+
+def res_sum(qsum_val, mgvs_val):
+    return _to_dec(qsum_val) + _to_dec(mgvs_val)

@@ -1,5 +1,7 @@
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QDoubleValidator, QFont
+from decimal import Decimal, InvalidOperation
+
+from PySide6.QtCore import QRegularExpression, Qt
+from PySide6.QtGui import QColor, QFont, QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QLineEdit, QFrame, QPushButton, QGraphicsDropShadowEffect
@@ -17,28 +19,36 @@ def add_shadow(widget, blur=24, y_offset=4, alpha=18):
 
 
 class UtilityCalculator(QWidget):
-    def __init__(self, default_norm: float = 0.0):
+    def __init__(self,
+                 default_norm=Decimal("0"),
+                 default_tarif_heat=Decimal("0"),
+                 default_tarif_gvs=Decimal("0")):
         super().__init__()
         self.setWindowTitle("Расчёт тепла и ГВС")
         self.setMinimumSize(860, 680)
 
         self.setup_ui()
-        if default_norm:
-            self.in_norm.setText(str(default_norm))
+
+        # Значения по умолчанию из main.py (все поля остаются редактируемыми)
+        self.in_norm.setText(str(default_norm))
+        self.in_tarif_heat.setText(str(default_tarif_heat))
+        self.in_tarif_gvs.setText(str(default_tarif_gvs))
+
         self.recalculate()
 
+    # --- Фабрики полей ---
     def make_input(self, placeholder="0"):
         edit = QLineEdit()
         edit.setPlaceholderText(placeholder)
         edit.setAlignment(Qt.AlignRight)
-        validator = QDoubleValidator(-1e9, 1e9, 6)
-        validator.setNotation(QDoubleValidator.StandardNotation)
-        edit.setValidator(validator)
+        # Разрешаем только цифры и один разделитель, любую длину дроби
+        rx = QRegularExpression(r"^\d*[.,]?\d*$")
+        edit.setValidator(QRegularExpressionValidator(rx, edit))
         edit.textChanged.connect(self.recalculate)
         return edit
 
     def make_result(self):
-        lbl = QLabel("0.00")
+        lbl = QLabel("0")
         lbl.setObjectName("resultValue")
         lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         lbl.setMinimumHeight(38)
@@ -49,6 +59,7 @@ class UtilityCalculator(QWidget):
         lbl.setObjectName("fieldLabel")
         return lbl
 
+    # --- UI ---
     def setup_ui(self):
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 22, 24, 22)
@@ -174,7 +185,7 @@ class UtilityCalculator(QWidget):
         total_layout.addWidget(total_label)
         total_layout.addStretch()
 
-        self.out_total = QLabel("0.00")
+        self.out_total = QLabel("0")
         self.out_total.setObjectName("totalValue")
         self.out_total.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.out_total.setMinimumWidth(180)
@@ -182,15 +193,16 @@ class UtilityCalculator(QWidget):
 
         root.addWidget(total_card)
 
+    # --- Логика ---
     @staticmethod
-    def parse(edit: QLineEdit) -> float:
+    def parse(edit: QLineEdit) -> Decimal:
         text = edit.text().strip().replace(",", ".")
         if not text:
-            return 0.0
+            return Decimal("0")
         try:
-            return float(text)
-        except ValueError:
-            return 0.0
+            return Decimal(text)
+        except InvalidOperation:
+            return Decimal("0")
 
     def recalculate(self):
         days = self.parse(self.in_days)
@@ -206,11 +218,12 @@ class UtilityCalculator(QWidget):
         mg = mGVS(m1m2, tarif_gvs)
         total = res_sum(qs, mg)
 
-        self.out_norm_miss.setText(f"{nm:.2f}")
-        self.out_qprom.setText(f"{qp:.2f}")
-        self.out_qsum.setText(f"{qs:.2f}")
-        self.out_mgvs.setText(f"{mg:.2f}")
-        self.out_total.setText(f"{total:.2f}")
+        # :f — фиксированная запись без экспоненты и без округления
+        self.out_norm_miss.setText(f"{nm:f}")
+        self.out_qprom.setText(f"{qp:f}")
+        self.out_qsum.setText(f"{qs:f}")
+        self.out_mgvs.setText(f"{mg:f}")
+        self.out_total.setText(f"{total:f}")
 
     def reset_fields(self):
         for edit in (self.in_days, self.in_norm, self.in_q,
