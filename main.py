@@ -6,21 +6,23 @@ from PySide6.QtWidgets import QApplication
 
 from qt_part import UtilityCalculator
 
-# Точность вычислений Decimal (до 50 значащих цифр)
 getcontext().prec = 50
 
-# Значения по умолчанию (можно менять здесь)
 norm = Decimal("0.00074")
 tarif_heat = Decimal("3239.59")
 tarif_hot_water = Decimal("72.07")
 
 
+def resource_path(filename: str) -> Path:
+    base = getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)
+    return Path(base) / filename
+
+
 def load_stylesheet(filename: str = "styles.qss") -> str:
-    qss_path = Path(__file__).resolve().parent / filename
+    qss_path = resource_path(filename)
     if not qss_path.exists():
-        print(f"Предупреждение: файл {qss_path} не найден")
         return ""
-    return qss_path.read_text(encoding="utf-8")
+    return qss_path.read_text(encoding="utf-8-sig")
 
 
 def main():

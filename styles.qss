@@ -98,3 +98,45 @@ QPushButton#resetBtn:hover {
 QPushButton#resetBtn:pressed {
     background-color: #e2e8f0;
 }
+
+QPushButton#exportBtn {
+    background-color: #0d6efd;
+    border: 1px solid #0b5ed7;
+    border-radius: 8px;
+    padding: 8px 18px;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+QPushButton#exportBtn:hover {
+    background-color: #0b5ed7;
+}
+
+QPushButton#exportBtn:pressed {
+    background-color: #0a58ca;
+}
+
+QPlainTextEdit#calcLog {
+    background-color: #f8fafc;
+    border: 1px solid #d7dce5;
+    border-radius: 8px;
+    padding: 8px;
+    font-family: 'Consolas', 'Cascadia Mono', 'Courier New', monospace;
+    font-size: 12px;
+    color: #1f2937;
+    selection-background-color: #0d6efd;
+}
+
+QPushButton#smallBtn {
+    background-color: #ffffff;
+    border: 1px solid #d7dce5;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: #374151;
+}
+
+QPushButton#smallBtn:hover {
+    background-color: #f1f5f9;
+    border-color: #b6c2d4;
+}

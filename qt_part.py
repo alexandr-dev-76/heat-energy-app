@@ -1,13 +1,19 @@
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
+import sys
 
-from PySide6.QtCore import QRegularExpression, Qt
+from PySide6.QtCore import QRegularExpression, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QLabel, QLineEdit, QFrame, QPushButton, QGraphicsDropShadowEffect
+    QLabel, QLineEdit, QFrame, QPushButton,
+    QGraphicsDropShadowEffect, QPlainTextEdit,
+    QFileDialog, QMessageBox
 )
 
 from solving import qsum, qprom, norm_miss, mGVS, res_sum
+from export_to_docx import export_last_calculation_docx
 
 
 def add_shadow(widget, blur=24, y_offset=4, alpha=18):
@@ -18,18 +24,31 @@ def add_shadow(widget, blur=24, y_offset=4, alpha=18):
     widget.setGraphicsEffect(effect)
 
 
+def resource_path(filename: str) -> Path:
+    base = getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)
+    return Path(base) / filename
+
+
 class UtilityCalculator(QWidget):
     def __init__(self,
                  default_norm=Decimal("0"),
                  default_tarif_heat=Decimal("0"),
                  default_tarif_gvs=Decimal("0")):
         super().__init__()
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("Расчёт тепла и ГВС")
-        self.setMinimumSize(860, 680)
+        self.setMinimumSize(1240, 720)
+
+        self.calc_history = []
+        self.last_calculation = None
+
+        self.history_timer = QTimer(self)
+        self.history_timer.setSingleShot(True)
+        self.history_timer.setInterval(800)
+        self.history_timer.timeout.connect(self._record_history)
 
         self.setup_ui()
 
-        # Значения по умолчанию из main.py (все поля остаются редактируемыми)
         self.in_norm.setText(str(default_norm))
         self.in_tarif_heat.setText(str(default_tarif_heat))
         self.in_tarif_gvs.setText(str(default_tarif_gvs))
@@ -41,7 +60,6 @@ class UtilityCalculator(QWidget):
         edit = QLineEdit()
         edit.setPlaceholderText(placeholder)
         edit.setAlignment(Qt.AlignRight)
-        # Разрешаем только цифры и один разделитель, любую длину дроби
         rx = QRegularExpression(r"^\d*[.,]?\d*$")
         edit.setValidator(QRegularExpressionValidator(rx, edit))
         edit.textChanged.connect(self.recalculate)
@@ -79,14 +97,27 @@ class UtilityCalculator(QWidget):
         header.addLayout(title_box)
         header.addStretch()
 
-        reset_btn = QPushButton("Сбросить")
+        export_btn = QPushButton("Экспорт в DOCX")
+        export_btn.setObjectName("exportBtn")
+        export_btn.setCursor(Qt.PointingHandCursor)
+        export_btn.clicked.connect(self.export_docx)
+        header.addWidget(export_btn, alignment=Qt.AlignTop)
+
+        reset_btn = QPushButton("Сбросить поля")
         reset_btn.setObjectName("resetBtn")
         reset_btn.setCursor(Qt.PointingHandCursor)
         reset_btn.clicked.connect(self.reset_fields)
         header.addWidget(reset_btn, alignment=Qt.AlignTop)
+
         root.addLayout(header)
 
-        # Карточки: Отопление + ГВС
+        # Основная область
+        content_row = QHBoxLayout()
+        content_row.setSpacing(18)
+
+        left_col = QVBoxLayout()
+        left_col.setSpacing(16)
+
         cards_row = QHBoxLayout()
         cards_row.setSpacing(18)
 
@@ -170,7 +201,7 @@ class UtilityCalculator(QWidget):
 
         cards_row.addWidget(heat_card, 1)
         cards_row.addWidget(gvs_card, 1)
-        root.addLayout(cards_row)
+        left_col.addLayout(cards_row)
 
         # --- Итоговая карточка ---
         total_card = QFrame()
@@ -191,7 +222,54 @@ class UtilityCalculator(QWidget):
         self.out_total.setMinimumWidth(180)
         total_layout.addWidget(self.out_total)
 
-        root.addWidget(total_card)
+        left_col.addWidget(total_card)
+        content_row.addLayout(left_col, 3)
+
+        # --- Правая панель ---
+        log_card = QFrame()
+        log_card.setObjectName("card")
+        add_shadow(log_card)
+
+        log_layout = QVBoxLayout(log_card)
+        log_layout.setContentsMargins(18, 16, 18, 18)
+        log_layout.setSpacing(10)
+
+        log_title = QLabel("Прозрачность вычислений")
+        log_title.setObjectName("sectionTitle")
+        log_layout.addWidget(log_title)
+
+        live_title = QLabel("Текущая подстановка")
+        live_title.setObjectName("fieldLabel")
+        log_layout.addWidget(live_title)
+
+        self.live_log = QPlainTextEdit()
+        self.live_log.setObjectName("calcLog")
+        self.live_log.setReadOnly(True)
+        self.live_log.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.live_log.setMinimumHeight(190)
+        log_layout.addWidget(self.live_log, 2)
+
+        hist_header = QHBoxLayout()
+        hist_title = QLabel("История расчётов (строковый журнал)")
+        hist_title.setObjectName("fieldLabel")
+        hist_header.addWidget(hist_title)
+        hist_header.addStretch()
+
+        clear_hist_btn = QPushButton("Очистить")
+        clear_hist_btn.setObjectName("smallBtn")
+        clear_hist_btn.setCursor(Qt.PointingHandCursor)
+        clear_hist_btn.clicked.connect(self.clear_history)
+        hist_header.addWidget(clear_hist_btn)
+        log_layout.addLayout(hist_header)
+
+        self.history_log = QPlainTextEdit()
+        self.history_log.setObjectName("calcLog")
+        self.history_log.setReadOnly(True)
+        self.history_log.setLineWrapMode(QPlainTextEdit.NoWrap)
+        log_layout.addWidget(self.history_log, 3)
+
+        content_row.addWidget(log_card, 2)
+        root.addLayout(content_row, 1)
 
     # --- Логика ---
     @staticmethod
@@ -203,6 +281,21 @@ class UtilityCalculator(QWidget):
             return Decimal(text)
         except InvalidOperation:
             return Decimal("0")
+
+    @staticmethod
+    def fmt(val: Decimal) -> str:
+        return f"{val:f}"
+
+    @staticmethod
+    def _render_steps_text(steps: list[dict]) -> str:
+        lines = []
+        for st in steps:
+            lines.append(st["title"])
+            lines.append(f"   Формула:     {st['formula']}")
+            lines.append(f"   Подстановка: {st['substitution']}")
+            lines.append(f"   Результат:   {st['result']}")
+            lines.append("")
+        return "\n".join(lines).strip()
 
     def recalculate(self):
         days = self.parse(self.in_days)
@@ -218,14 +311,129 @@ class UtilityCalculator(QWidget):
         mg = mGVS(m1m2, tarif_gvs)
         total = res_sum(qs, mg)
 
-        # :f — фиксированная запись без экспоненты и без округления
-        self.out_norm_miss.setText(f"{nm:f}")
-        self.out_qprom.setText(f"{qp:f}")
-        self.out_qsum.setText(f"{qs:f}")
-        self.out_mgvs.setText(f"{mg:f}")
-        self.out_total.setText(f"{total:f}")
+        self.out_norm_miss.setText(self.fmt(nm))
+        self.out_qprom.setText(self.fmt(qp))
+        self.out_qsum.setText(self.fmt(qs))
+        self.out_mgvs.setText(self.fmt(mg))
+        self.out_total.setText(self.fmt(total))
+
+        steps = [
+            {
+                "title": "Шаг 1. norm_miss — тепло по нормативу",
+                "formula": "norm_miss = days * norm * 24",
+                "substitution": f"{self.fmt(days)} * {self.fmt(norm)} * 24",
+                "result": self.fmt(nm),
+            },
+            {
+                "title": "Шаг 2. qprom — промежуточная величина",
+                "formula": "qprom = norm_miss + Q",
+                "substitution": f"{self.fmt(nm)} + {self.fmt(q_val)}",
+                "result": self.fmt(qp),
+            },
+            {
+                "title": "Шаг 3. qsum — стоимость отопления",
+                "formula": "qsum = qprom * tarif_heat",
+                "substitution": f"{self.fmt(qp)} * {self.fmt(tarif_heat)}",
+                "result": self.fmt(qs),
+            },
+            {
+                "title": "Шаг 4. mGVS — стоимость ГВС",
+                "formula": "mGVS = m1m2 * 1.0227 * tarif_hot_water",
+                "substitution": f"{self.fmt(m1m2)} * 1.0227 * {self.fmt(tarif_gvs)}",
+                "result": self.fmt(mg),
+            },
+            {
+                "title": "Шаг 5. res_sum — итоговая сумма",
+                "formula": "res_sum = qsum + mGVS",
+                "substitution": f"{self.fmt(qs)} + {self.fmt(mg)}",
+                "result": self.fmt(total),
+            },
+        ]
+
+        self.last_calculation = {
+            "timestamp": datetime.now().strftime("%d.%m.%Y %H:%M:%S"),
+            "inputs": [
+                ("Дни (days)", self.fmt(days)),
+                ("Норматив (norm)", self.fmt(norm)),
+                ("Q", self.fmt(q_val)),
+                ("Тариф отопления", self.fmt(tarif_heat)),
+                ("Объём (m1m2)", self.fmt(m1m2)),
+                ("Тариф ГВС", self.fmt(tarif_gvs)),
+            ],
+            "results": [
+                ("norm_miss", self.fmt(nm)),
+                ("qprom", self.fmt(qp)),
+                ("qsum", self.fmt(qs)),
+                ("mGVS", self.fmt(mg)),
+                ("res_sum (Итого)", self.fmt(total)),
+            ],
+            "steps": steps,
+        }
+
+        self.live_log.setPlainText(self._render_steps_text(steps))
+
+        if any(x != 0 for x in (days, norm, q_val, tarif_heat, m1m2, tarif_gvs)):
+            self.history_timer.start()
+        else:
+            self.history_timer.stop()
+
+    def export_docx(self):
+        if not self.last_calculation:
+            QMessageBox.warning(self, "Экспорт", "Нет данных для экспорта.")
+            return
+
+        default_name = f"Расчет_ГВС_{datetime.now().strftime('%Y-%m-%d_%H-%M')}.docx"
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Сохранить расчёт в DOCX",
+            default_name,
+            "Документ Word (*.docx)"
+        )
+        if not file_path:
+            return
+
+        try:
+            saved_path = export_last_calculation_docx(file_path, self.last_calculation)
+        except Exception as e:
+            QMessageBox.critical(self, "Ошибка экспорта", f"Не удалось сохранить DOCX:\n{e}")
+            return
+
+        QMessageBox.information(
+            self,
+            "Экспорт выполнен",
+            f"Последний расчёт сохранён:\n{saved_path}"
+        )
+
+    def _record_history(self):
+        snapshot = self.live_log.toPlainText().strip()
+        if not snapshot:
+            return
+
+        stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        entry = f"=== {stamp} ===\n{snapshot}"
+
+        if self.calc_history and self.calc_history[-1].endswith(snapshot):
+            return
+
+        self.calc_history.append(entry)
+        self.history_log.appendPlainText(entry + "\n")
+        self.history_log.verticalScrollBar().setValue(
+            self.history_log.verticalScrollBar().maximum()
+        )
+
+        try:
+            log_file = resource_path("calc_history.txt")
+            with open(log_file, "a", encoding="utf-8") as f:
+                f.write(entry + "\n\n")
+        except OSError:
+            pass
+
+    def clear_history(self):
+        self.calc_history.clear()
+        self.history_log.clear()
 
     def reset_fields(self):
+        self.history_timer.stop()
         for edit in (self.in_days, self.in_norm, self.in_q,
                      self.in_tarif_heat, self.in_m1m2, self.in_tarif_gvs):
             edit.clear()
